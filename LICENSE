@@ -1,0 +1,43 @@
+MIT License
+
+Copyright (c) 2026 anisette-server-selfhost contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+本仓库自身代码采用 MIT 许可，但需要特别注意以下第三方组件的许可：
+
+1. anisette-server-rs (GPL-2.0)
+   https://github.com/fdkevin0/anisette-server-rs
+   本仓库通过 Docker 引用其官方发布镜像，运行时受其 GPL-2.0 约束。
+
+2. Apple 官方二进制
+   容器镜像内含 Apple 官方程序，包括但不限于：
+   - iTunes 12.13.12.3 的 CoreADI.dll (x86_64 PE)
+   - Apple Music 4.9.6.1447 Android APK 中的 libCoreADI.so / libstoreservicescore.so
+   - macOS 26.7.1 的 adid (x86_64 Mach-O)
+   这些文件归 Apple 所有，受 Apple 各自的许可条款约束，
+   商业使用前请自行确认授权范围。
+
+3. Unicorn 模拟器
+   https://github.com/unicorn-engine/unicorn
+   GPL-2.0 / BSD-3-Clause 双许可。
+
+详细清单见上游仓库的 THIRD_PARTY_NOTICES.md 与 docs/licenses.md。

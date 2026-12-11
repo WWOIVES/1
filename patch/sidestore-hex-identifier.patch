@@ -1,0 +1,36 @@
+diff --git a/crates/anisette/src/protocol.rs b/crates/anisette/src/protocol.rs
+index 1f8fc0b..a8b69d8 100644
+--- a/crates/anisette/src/protocol.rs
++++ b/crates/anisette/src/protocol.rs
+@@ -190,16 +190,31 @@ impl Identifier {
+     pub fn bytes(&self) -> [u8; 16] {
+         self.0
+     }
+     /// Decodes an identifier from its standard Base64 representation.
+     ///
+     /// # Errors
+     /// Returns an error unless standard Base64 decodes to exactly 16 bytes.
+     pub fn decode(encoded: &str) -> Result<Self, InputError> {
++        // SideStore 0.6/0.7 V3 compatibility (SideStore#1778): its client sends
++        // the 16-byte identifier as 32 lowercase hex characters instead of
++        // padded standard Base64, in both the WS GiveIdentifier reply and the
++        // POST /v3/get_headers body. A 32-char hex string is also valid Base64
++        // alphabet but decodes to 24 bytes, so the strict path below rejects
++        // it -- accept the hex form explicitly first.
++        if encoded.len() == 32 && encoded.bytes().all(|b| b.is_ascii_hexdigit()) {
++            let mut bytes = [0u8; 16];
++            for (slot, pair) in bytes.iter_mut().zip(encoded.as_bytes().chunks_exact(2)) {
++                let hi = (pair[0] as char).to_digit(16).unwrap_or(0) as u8;
++                let lo = (pair[1] as char).to_digit(16).unwrap_or(0) as u8;
++                *slot = (hi << 4) | lo;
++            }
++            return Ok(Self(bytes));
++        }
+         let bytes = decode_binary(encoded, 16).map_err(|_| InputError::InvalidIdentifier)?;
+         Ok(Self(
+             bytes
+                 .try_into()
+                 .map_err(|_| InputError::InvalidIdentifier)?,
+         ))
+     }
+ 

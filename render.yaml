@@ -1,0 +1,79 @@
+# Render Blueprint —— 在 Render 控制台点 "New" → "Blueprint" 后选择本仓库即可一键创建。
+#
+# 如果你已经手动建了 Web Service（服务名和本文件不一致就是这种情况），
+# 请改看 docs/deploy-on-render-manual.md，那份文档逐字段列了手动创建的填法。
+#
+# 关键设计说明：
+#
+# 1. 必须用 Windows ADI 后端。2026-10 起 Apple 在 GSA 侧拒绝 Android ADI
+#    与旧 Mac 身份（-80045 / 503），只有 Windows CoreADI + iTunes 身份能过。
+#    SideStore 官方文档推荐的 anisette-v3-server（Android ADI）已不可用。
+#
+# 2. 本服务从上游源码构建（不再复用 ghcr 官方镜像），因为上游至今未修复
+#    SideStore #1778：SideStore 0.6/0.7 的 V3 客户端把 16 字节 identifier
+#    序列化成 32 位 hex，而上游 Identifier::decode 严格要求标准 Base64
+#    解码后正好 16 字节 → 服务端回 InvalidIdentifier → SideStore 显示
+#    "anisette server returned http status -1"。
+#    Dockerfile 会在编译前应用 patch/apply_hex_fix.py。
+#    ⚠️ 构建需联网克隆上游 + 拉 Rust 依赖 + 下载 210MB iTunes 安装包，
+#       单次约 15~30 分钟；免费版每月 500 构建分钟，单次构建超时 120 分钟。
+#
+# 3. Render 的 YAML 不做 shell 变量插值，不能写 ${PORT}。
+#    由 docker-entrypoint.sh 在容器内读取 PORT 并求值。
+#
+# 4. V3 客户端（SideStore/AltStore）的设备身份（adi_pb）保存在手机本地，
+#    服务端不持久化 —— 上游文档明确 "V1 uses the server's own persisted
+#    identity and does not share state with V3 clients"。
+#    所以免费版实例休眠/重建不会让客户端掉登录，只是 V1 (GET /) 的身份会重注册。
+#
+# 5. healthCheckPath 必须是 /v3/client_info，不能是 /。
+#    / 是 V1 端点，首次请求会执行 runtime.provision() 向 Apple 注册设备；
+#    Render 每几秒探一次，反复注册会触发账号风控。
+#    /v3/client_info 是纯查表返回，不发起 Apple 请求。
+
+services:
+  - type: web
+    name: anisette-server
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # free = 0.1 CPU / 512 MB。Unicorn 单 guest 内存约 17MB（堆 16MB + 栈 1MB），
+    # 并发预算 4 个 V3 session + 4 个 OTP worker，512MB 足够。
+    # 侧载是低频操作，0.1 CPU 也不影响。
+    plan: free
+    # singapore 离中国更近，延迟更低；gsa.apple.com 在美西机房，
+    # 实际两者都要跨太平洋。若改 oregon 也可，同样能工作。
+    region: singapore
+    # 健康检查走 /v3/client_info —— 纯查表返回，不触发 Apple 请求，
+    # 也不依赖设备状态，注册成功前就能通过。
+    # ⚠️ 绝不能填 / ：那是 V1 端点，每次被探测都会向 Apple 注册设备。
+    healthCheckPath: /v3/client_info
+
+    # 允许通过 onrender.com 子域名访问。
+    # 如果你要绑自己的域名，改成 "single" 并在 Dashboard 里配置域名。
+    renderSubdomainPolicy: enabled
+
+    # 免费版没有持久磁盘。
+    # 影响有限：V3 客户端（SideStore/AltStore）的身份在手机本地，
+    # 服务端只在 /data 存 V1 的 identity.json。
+    # 但 V1 (GET /) 每次冷启动会重新向 Apple 注册一个设备，
+    # 频繁重注册可能触发风控 —— 若你在用 V1 客户端，建议开付费版 disk：
+    #
+    # disk:
+    #   name: anisette-data
+    #   mountPath: /data
+    #   sizeGB: 1
+
+    envVars:
+      - key: ANISETTE_STATE_DIR
+        value: /data
+      # Render 在海外，直连 gsa.apple.com 通常没问题。
+      # 若日志显示设备注册超时，可在此填代理（sync: false 表示在 Dashboard 里手填）。
+      - key: HTTPS_PROXY
+        value: ""
+        sync: false
+      - key: HTTP_PROXY
+        value: ""
+        sync: false
+      - key: NO_PROXY
+        value: localhost,127.0.0.1

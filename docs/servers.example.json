@@ -1,0 +1,9 @@
+{
+  "servers": [
+    {
+      "name": "我的自建 Anisette (Windows ADI)",
+      "address": "https://ani.example.com",
+      "kind": 1
+    }
+  ]
+}

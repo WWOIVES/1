@@ -1,0 +1,29 @@
+# 把 ani.example.com 换成你自己的域名。
+# 必须有 A/AAAA 记录指向这台 VPS 的公网 IP，否则 Let's Encrypt 签发会失败。
+# Caddy 会自动申请并续期证书，不需要手动跑 certbot。
+
+ani.example.com {
+	encode zstd gzip
+
+	# Caddy 2 的 reverse_proxy 原生支持 WebSocket 升级，
+	# /v3/provisioning_session 这个 WebSocket 端点会直接被正确转发。
+	reverse_proxy anisette:6969 {
+		header_up Host {host}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# 如果你想同时保留一个明文入口给内网/本地调试（不签证书，只做端口转发）：
+# :6969 {
+# 	reverse_proxy anisette:6969
+# }

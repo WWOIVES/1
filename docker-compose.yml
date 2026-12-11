@@ -1,0 +1,106 @@
+services:
+  anisette:
+    # 关键：必须从本仓库 Dockerfile 构建，不能用上游官方镜像。
+    # 上游镜像未修复 SideStore #1778（hex identifier），直接用会报
+    # "anisette server returned http status -1"。
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: anisette-server:local
+    container_name: anisette
+    restart: unless-stopped
+
+    # 只监听回环地址，公网流量一律走 Caddy 反代 + HTTPS。
+    # 如果你暂时没有域名、想先用明文 HTTP 调试，把下面这行改成：
+    #   - "6969:6969"
+    ports:
+      - "127.0.0.1:6969:6969"
+
+    # 关键：--backend windows 必须放在这里。
+    # 2026-10 起 Apple 在 GSA 侧拒绝 Android ADI 与旧 Mac/Xcode 身份，
+    # 只有 Windows CoreADI + iTunes 客户端身份能通过 GrandSlam SRP。
+    # SideStore / AltStore 的 V3 客户端要求 URL 不带查询参数，
+    # 所以不能靠 ?backend=windows 动态切换，必须在这里定死。
+    command: ["--backend", "windows"]
+
+    # 预置机器身份与 adi_pb 状态。必须持久化：
+    # 重建容器会重新向 Apple 注册设备，可能触发账号风控。
+    volumes:
+      - anisette-data:/data
+
+    environment:
+      # ⚠️ 必须显式设成 0.0.0.0。
+      # 上游 --listen 默认是 127.0.0.1:6969，容器里会让 Caddy 通过服务名
+      # anisette:6969 连不上 → 反代 502。
+      # 安全性由上面的 ports 保证：宿主机侧仍然只绑 127.0.0.1。
+      ANISETTE_LISTEN: "0.0.0.0:6969"
+      ANISETTE_STATE_DIR: "/data"
+
+      # 上游 Apple 接口走 HTTPS，留空表示直连。
+      # 在国内 VPS 上访问 gsa.apple.com 经常超时，强烈建议填代理：
+      #   HTTPS_PROXY: "http://host.docker.internal:7890"
+      # 容器内的 127.0.0.1 指向容器自己，所以要用 host.docker.internal，
+      # 下方 extra_hosts 已经把它映射到宿主机网关。
+      # 填代理后记得把 NO_PROXY 里不要包含 gsa.apple.com，
+      # 否则流量会绕过代理直接连 Apple，然后超时。
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-localhost,127.0.0.1}"
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # 日志不落盘，交给 docker journald，控制磁盘占用。
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # 模拟器吃内存，给足。
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/anisette-server", "--check", "--backend", "windows"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  # Caddy 自动签发并续期 Let's Encrypt 证书，把域名指向 anisette。
+  # 没有域名就删掉整个 caddy 服务，只用 127.0.0.1:6969 明文。
+  caddy:
+    image: caddy:2-alpine
+    container_name: anisette-caddy
+    restart: unless-stopped
+    depends_on:
+      anisette:
+        # 等健康检查通过再启动，避免反代 502
+        condition: service_healthy
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  anisette-data:
+    name: anisette-data
+  caddy-data:
+    name: caddy-data
+  caddy-config:
+    name: caddy-config
